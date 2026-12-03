@@ -1,0 +1,86 @@
+services:
+  mongodb:
+    image: mongo:7
+    restart: unless-stopped
+    ports:
+      - '27017:27017'
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ['CMD', 'mongosh', '--eval', "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - '6379:6379'
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 5000
+      CLIENT_URL: http://localhost:3000
+      API_BASE_URL: http://localhost:5000
+      MONGODB_URI: mongodb://mongodb:27017/lifeos
+      REDIS_URL: redis://redis:6379
+      REDIS_ENABLED: 'true'
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-lifeos_local_docker_access_secret_32_chars}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-lifeos_local_docker_refresh_secret_32_chars}
+      COOKIE_SECURE: 'false'
+    ports:
+      - '5000:5000'
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: ['node', 'src/workers/worker.js']
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      MONGODB_URI: mongodb://mongodb:27017/lifeos
+      REDIS_URL: redis://redis:6379
+      REDIS_ENABLED: 'true'
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-lifeos_local_docker_access_secret_32_chars}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-lifeos_local_docker_refresh_secret_32_chars}
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: /api/v1
+        VITE_SOCKET_URL: ''
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - '3000:80'
+
+volumes:
+  mongo_data:
+  redis_data:
